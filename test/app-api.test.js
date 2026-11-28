@@ -407,7 +407,7 @@ describe('deploy --csv with part columns', () => {
         const file = run.add('parts.csv');
         writeFileSync(
             file,
-            'Template name,Category,Body,Language,Footer\r\nx,Utility,Hi,fr,new footer\r\ny,Utility,Hi,fr,\r\n',
+            'Template name,Category,Body,Language,Footer,Examples\r\nx,Utility,Hi,fr,new footer,\r\ny,Utility,Hi,fr,,\r\n',
         );
         const result = await deploy({ ...common, csv: file, toWabas: ['2'] });
         assert.equal(result.ok, true);
@@ -420,6 +420,30 @@ describe('deploy --csv with part columns', () => {
             y.components.map((component) => component.text ?? component.type),
             ['Hi', 'BUTTONS'],
             'an empty Footer cell removes the footer, buttons stay',
+        );
+    });
+
+    it('stopOnRowErrors: one bad row sends nothing; without it the good rows go out', async () => {
+        const { writeFileSync } = await import('node:fs');
+        const { common, graph } = appSetup({ 2: [] });
+        const file = run.add('stop.csv');
+        writeFileSync(
+            file,
+            'Template name,Category,Body,Language,Examples\nok,Utility,Hi {{1}},fr,Jane\nbad,Utility,Hi {{1}},fr,\n',
+        );
+        const writes = () => graph.calls.filter((call) => call.method !== 'GET');
+        const options = { ...common, csv: file, toWabas: ['2'], stopOnRowErrors: true };
+        const preview = await deploy({ ...options, dryRun: true });
+        assert.equal(preview.stoppedByRowErrors, true);
+        assert.match(preview.targets[0].error, /1 CSV row\(s\) have errors — nothing is sent/);
+        const stopped = await deploy(options);
+        assert.equal(stopped.ok, false);
+        assert.equal(writes().length, 0, 'nothing sent');
+        const skipping = await deploy({ ...options, stopOnRowErrors: false });
+        assert.equal(skipping.stoppedByRowErrors, undefined);
+        assert.deepEqual(
+            writes().map((call) => call.body?.name),
+            ['ok'],
         );
     });
 });
@@ -1009,7 +1033,11 @@ describe('content fingerprints in the confirmed preview', () => {
         graph.wabas[2].templates[0].status = 'APPROVED';
         const again = await deploy({ ...options, dryRun: true });
         const second = await deploy({ ...options, dryRun: true });
-        assert.deepEqual(second.targets, again.targets);
+        // The budget schedule starts "now", so only the actions are compared.
+        assert.deepEqual(
+            second.targets.map((target) => target.actions),
+            again.targets.map((target) => target.actions),
+        );
         const confirmed = await deploy({ ...options, expectedActions: again.targets });
         assert.equal(confirmed.ok, true);
         assert.equal(graph.wabas[2].templates[0].components[0].text, 'Hello');

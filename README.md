@@ -290,7 +290,7 @@ Typical flow: edit or `retrieve` the files → commit to git → `deploy` them s
 | [`check`](#check)       | Tests the access to every WABA. Changes nothing.                  |
 | [`list`](#list)         | Lists the templates of WABAs. Changes nothing, writes no files.   |
 | [`compare`](#compare)   | Compares two backups: added, removed and changed templates.       |
-| [`backup`](#backup)     | Saves a restore point of WABAs now, without deploying.            |
+| [`backup`](#backup)     | Saves a manual backup of WABAs now, without deploying.            |
 | [`retrieve`](#retrieve) | Downloads the templates of one WABA into files.                   |
 | [`import`](#import)     | Turns a CSV file (Google Sheets) into template files.             |
 | [`deploy`](#deploy)     | Sends templates to WABAs (every WABA of a stage, or picked ones). |
@@ -393,7 +393,7 @@ waba list --from dev --json  # for scripts
 
 ### `compare`
 
-Compares two backup sets (restore points) and lists which templates were **added**, **removed** and
+Compares two backup sets and lists which templates were **added**, **removed** and
 **changed** — and for changed ones, which fields changed, with the value before and after. The older
 set is always "before", whatever order you give them in, so a deleted template never shows as added.
 Line-ending differences do not count. Two sets of different WABAs can be compared too (e.g. qa vs
@@ -440,7 +440,7 @@ waba compare backups/444…_2026-11-20T18-26-04-123Z_before backups/444…_2026-
 
 ### `backup`
 
-Saves a restore point **now**, without deploying anything: one backup set per WABA, named
+Saves a manual backup **now**, without deploying anything: one backup set per WABA, named
 `<wabaId>_<time>_manual` (see [Backups](#backups)).
 
 ```bash
@@ -507,7 +507,11 @@ Good to know:
 
 - For a template file that already exists, only the parts the sheet has columns for are
   replaced (see [CSV columns](#csv-columns)); the category stays.
-- Rows with errors are listed with their row number. All other rows are still imported.
+- Rows with errors are listed with their row number and left out; all other rows are still
+  imported. `deploy --csv --dry-run` shows the same list before anything is sent. With
+  `deploy --csv --stop-on-error` (library: `stopOnRowErrors: true`), one row with an error stops the
+  whole deploy: every target reports why, nothing is sent, and the report has
+  `stoppedByRowErrors: true`.
 - The file is cleaned up the same way sfmc-dataloader does it: empty rows are skipped, and empty
   columns on the right (no header, no values) are removed. A value in such a column is an error.
   The report says what was removed.
@@ -517,20 +521,20 @@ Good to know:
 Export from Google Sheets with **File → Download → Comma-separated values (.csv)**. Header names
 are not case-sensitive. Other columns (e.g. `Brand`) are ignored.
 
-| Column                          | Required                    | Content                                                    | Example                          |
-| ------------------------------- | --------------------------- | ---------------------------------------------------------- | -------------------------------- |
-| `Template name`                 | yes                         | Letters, digits, `_`                                       | `order_shipped`                  |
-| `Category`                      | yes                         | `Utility` or `Marketing` (used when a template is created) | `Utility`                        |
-| `Language`                      | yes                         | Meta language code                                         | `en_US`, `fr`, `it`              |
-| `Body` (or `Meta Template`)     | yes                         | Message text, variables as `{{1}}`, `{{2}}`, …             | `Hi {{1}}, order {{2}} shipped.` |
-| `Body examples` (or `Examples`) | when the body has variables | One example per variable, separated by `\|`                | `Jane\|A-1234`                   |
-| `Header`                        | no                          | Text header, at most one variable `{{1}}`                  | `Your order {{1}}`               |
-| `Header example`                | when the header has `{{1}}` | Example for the header variable                            | `A-1234`                         |
-| `Footer`                        | no                          | Short text, no variables                                   | `Reply STOP to opt out`          |
-| `Quick replies`                 | no                          | Button labels, separated by `\|`                           | `Yes\|No\|Later`                 |
-| `URL button`                    | no                          | `label\|URL`; the URL may end in `{{1}}`                   | `Track\|https://ex.com/t/{{1}}`  |
-| `URL example`                   | when the URL has `{{1}}`    | Example for the URL variable                               | `A-1234`                         |
-| `Call button`                   | no                          | `label\|phone number` with country code                    | `Call us\|+15550100`             |
+| Column                          | Required                                             | Content                                                    | Example                          |
+| ------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------- | -------------------------------- |
+| `Template name`                 | yes                                                  | Letters, digits, `_`                                       | `order_shipped`                  |
+| `Category`                      | yes                                                  | `Utility` or `Marketing` (used when a template is created) | `Utility`                        |
+| `Language`                      | yes                                                  | Meta language code                                         | `en_US`, `fr`, `it`              |
+| `Body` (or `Meta Template`)     | yes                                                  | Message text, variables as `{{1}}`, `{{2}}`, … or named    | `Hi {{1}}, order {{2}} shipped.` |
+| `Body examples` (or `Examples`) | yes; filled when the body has variables              | One example per variable, separated by `\|`                | `Jane\|A-1234`                   |
+| `Header`                        | no                                                   | Text header, at most one variable (`{{1}}` or named)       | `Your order {{1}}`               |
+| `Header example`                | with `Header`; filled when the header has a variable | Example for the header variable                            | `A-1234`                         |
+| `Footer`                        | no                                                   | Short text, no variables                                   | `Reply STOP to opt out`          |
+| `Quick replies`                 | no                                                   | Button labels, separated by `\|`                           | `Yes\|No\|Later`                 |
+| `URL button`                    | no                                                   | `label\|URL`; the URL may end in `{{1}}`                   | `Track\|https://ex.com/t/{{1}}`  |
+| `URL example`                   | with `URL button`; filled when the URL has `{{1}}`   | Example for the URL variable                               | `A-1234`                         |
+| `Call button`                   | no                                                   | `label\|phone number` with country code                    | `Call us\|+15550100`             |
 
 - **Columns decide what is replaced** — for the whole sheet, by its header row. The sheet sets the
   body, plus the header, the footer and each kind of button **if it has that column**. Anything
@@ -540,8 +544,44 @@ are not case-sensitive. Other columns (e.g. `Brand`) are ignored.
   (`import`) and in WABAs (`deploy --csv`) alike.
 - Every cell is trimmed, and line breaks inside a cell are stored as plain `\n` (no Windows `\r\n`),
   so a re-import of the same sheet does not count as a change.
-- Not possible in a sheet: image, video or document headers, named variables, authentication and
-  carousel templates.
+- Not possible in a sheet: image, video or document headers, authentication and carousel templates.
+
+#### Examples are checked
+
+Meta accepts a template without examples, but WhatsApp Manager then refuses to edit it until examples
+are added. So the example columns are required (`Body examples` always, `Header example` when the
+sheet has `Header`, `URL example` when it has `URL button`), and every row is checked before anything
+is sent:
+
+- **Error, the row is left out:** a variable of the body, the header or the URL without an example.
+  One message per row names every missing one, e.g.
+  `row 7: Body examples: no example for {{2}}, {{3}} (one per variable in the order {{1}}, {{2}}, …)`.
+- **Warning, the row is used:** examples no variable needs — more numbered examples than variables,
+  an unknown name (`{{city}} is not in the text`), a name given twice (the first one is used), a part
+  that is not `name=value`, or an example for a header or URL without a variable.
+
+#### Named variables
+
+A row may use **named** variables instead of numbers — Meta calls this the "Name" variable type. The
+format is decided per row from its body and header:
+
+| Variables in body and header                                                 | Result                            |
+| ---------------------------------------------------------------------------- | --------------------------------- |
+| none, or all numbered (`{{1}}`, `{{2}}`)                                     | numbered (as before)              |
+| all named: lower-case letters, digits and `_`, starting with a letter        | named (`parameter_format: NAMED`) |
+| mixed, or a name with capitals, spaces or a leading digit (`{{First Name}}`) | row error                         |
+
+With named variables, write the examples as `name=value`, separated by `|`, in any order — every
+variable exactly once:
+
+| Column           | Example                                          |
+| ---------------- | ------------------------------------------------ |
+| `Body`           | `Hi {{first_name}}, order {{order_id}} shipped.` |
+| `Body examples`  | `order_id=A-1234\|first_name=Jane`               |
+| `Header`         | `Order {{order_id}}`                             |
+| `Header example` | `order_id=A-1234`                                |
+
+The URL button keeps `{{1}}` in both formats.
 
 ### `deploy`
 
@@ -563,21 +603,24 @@ Where the templates come from:
 | Another WABA             | `waba deploy --from dev --to qa`      | No — live clone from WABA to WABA, files are not touched |
 | A CSV file               | `waba deploy --csv sheet.csv --to qa` | No — reads the CSV, files are not touched                |
 
-| Option                  | Meaning                                                                                                 | Example                                            |
-| ----------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `--to <stage>`          | Target: every WABA of this stage.                                                                       | `--to qa`                                          |
-| `--to-waba <id>`        | Target: only this WABA. Repeat for more. No `--to` needed; with `--to` it must be in that stage.        | `--to-waba 444444444444444`                        |
-| `--from <stage>`        | Source: the WABA of this stage (instead of the files).                                                  | `--from dev`                                       |
-| `--from-waba <id>`      | Source: this WABA. No `--from` needed; required when the `--from` stage has several.                    | `--from-waba 333333333333333`                      |
-| `--csv <file>`          | Take the templates from a CSV file (see [CSV columns](#csv-columns)).                                   | `--csv sheet.csv`                                  |
-| `-m, --template <name>` | Only this template (all its languages). Repeat for more.                                                | `-m order_shipped`                                 |
-| `--dry-run`             | Only show what would happen, with each template's status at Meta. Sends nothing.                        | `--dry-run`                                        |
-| `--prune`               | Also delete templates that exist only in the target (only with `--yes`; preview with `--dry-run`).      | `--prune`                                          |
-| `--yes`                 | With `--prune`: really delete.                                                                          | `--prune --yes`                                    |
-| `--expect <file>`       | Send only what a previous `--dry-run` showed (see [Confirmed preview](#confirmed-preview)).             | `--expect preview.json`                            |
-| `--backup <folder>`     | Before changing a WABA, save all its templates as a backup set in `<folder>` (see [Backups](#backups)). | `--backup backups`                                 |
-| `--backup-after`        | With `--backup`: also save each changed WABA after the changes (`…_after`).                             | `--backup backups --backup-after`                  |
-| `--from-dir <folder>`   | Source: template files in this folder instead of `templates/` — e.g. a backup set.                      | `--from-dir backups/444…_2026-11-20T18-26-04-123Z` |
+| Option                  | Meaning                                                                                                      | Example                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `--to <stage>`          | Target: every WABA of this stage.                                                                            | `--to qa`                                          |
+| `--to-waba <id>`        | Target: only this WABA. Repeat for more. No `--to` needed; with `--to` it must be in that stage.             | `--to-waba 444444444444444`                        |
+| `--from <stage>`        | Source: the WABA of this stage (instead of the files).                                                       | `--from dev`                                       |
+| `--from-waba <id>`      | Source: this WABA. No `--from` needed; required when the `--from` stage has several.                         | `--from-waba 333333333333333`                      |
+| `--csv <file>`          | Take the templates from a CSV file (see [CSV columns](#csv-columns)).                                        | `--csv sheet.csv`                                  |
+| `--stop-on-error`       | With `--csv`: when any row has an error, send nothing at all (default: leave those rows out, send the rest). | `--stop-on-error`                                  |
+| `-m, --template <name>` | Only this template (all its languages). Repeat for more.                                                     | `-m order_shipped`                                 |
+| `--dry-run`             | Only show what would happen, with each template's status at Meta. Sends nothing.                             | `--dry-run`                                        |
+| `--prune`               | Also delete templates that exist only in the target (only with `--yes`; preview with `--dry-run`).           | `--prune`                                          |
+| `--yes`                 | With `--prune`: really delete.                                                                               | `--prune --yes`                                    |
+| `--expect <file>`       | Send only what a previous `--dry-run` showed (see [Confirmed preview](#confirmed-preview)).                  | `--expect preview.json`                            |
+| `--backup <folder>`     | Before changing a WABA, save all its templates as a backup set in `<folder>` (see [Backups](#backups)).      | `--backup backups`                                 |
+| `--backup-after`        | With `--backup`: also save each changed WABA after the changes (`…_after`).                                  | `--backup backups --backup-after`                  |
+| `--from-dir <folder>`   | Source: template files in this folder instead of `templates/` — e.g. a backup set.                           | `--from-dir backups/444…_2026-11-20T18-26-04-123Z` |
+| `--limit-percent <n>`   | Share of Meta's limits to use, 1–100 (default 80). See [Hourly limits](#hourly-limits-and-batches).          | `--limit-percent 50`                               |
+| `--wait`                | Keep running and send each batch when its time comes (not with `--dry-run` / `--expect`).                    | `--wait`                                           |
 
 ```bash
 waba deploy --to qa --dry-run                 # preview
@@ -630,6 +673,49 @@ Good to know:
   [CSV columns](#csv-columns)).
 - One failing template does not stop the others. The report shows Meta's error.
 
+#### Hourly limits and batches
+
+Meta allows **100 template creates per WABA per hour** and throttles an app that calls its API too often
+for a WABA. `waba` stays below both, by default at **80 %** (`--limit-percent <n>`, 1–100; a warning is
+printed above 80):
+
+- **Template creates:** at most `floor(100 × percent / 100)` creates per target WABA in any hour — 80
+  by default. Updates and deletes are not limited by this (they still count as API calls, see below).
+  Before writing, `waba` counts the WABA's templates whose `last_updated_time` (from Meta) is within
+  the last hour, so templates created by colleagues or other tools count too. Meta's list cannot tell a
+  create from an edit, so a template edited in the last hour counts as well — unless the caller logged
+  that edit (`recentWrites` with `action: 'update'`, as the desktop app does). The CLI keeps no log:
+  right after a big update run, its next run counts those edits and may wait longer than needed.
+- **API usage:** Meta reports its usage in the `X-Business-Use-Case-Usage` header of every answer
+  (calls, CPU time, total time, in percent of the hourly allowance). The report shows the highest
+  values per WABA, with a warning from 50 %. When any of them reaches the limit percentage, or Meta
+  names a time to regain access, `waba` stops writing to that WABA. On Meta's throttle error `80008` it
+  stops too.
+
+What does not fit is **deferred**: not sent, reported with the time it can go (`deferred until …`),
+plus the batch schedule and the time to run again. The exit code is `1` while anything is deferred.
+`--dry-run` shows the same schedule, so you know before you start:
+
+```text
+qa — WABA 444444444444444:
+  hourly budget (80 %): 0 of 80 creates in the last hour, 80 left
+  schedule: 3 batches: 80 now, 80 at 15:05, 40 at 16:05
+  create    welcome_1 (en_US)
+  …
+  create    welcome_81 (en_US) deferred until 2026-11-27T14:05:12.000Z — hourly create limit used up
+Deferred templates: run the same command again after 15:05 …
+```
+
+To continue, run the **same command** again after that time: deploy only sends what is still missing
+or different, so it picks up exactly the deferred templates. Or add `--wait`: `waba` then stays running,
+prints how long it waits, and sends each batch when its time comes until nothing is deferred. Ctrl+C
+is safe (each create is independent; rerun to continue). Mind CI job time limits — a 250-template
+deploy takes about three hours. With `--backup`, every batch writes its own backup set.
+
+Not visible to `waba`: a template that was created **and deleted again** within the hour (Meta lists it
+no longer, but it still counts at Meta). Leave room for that with the default 80 %. The desktop app
+keeps its own write log for this and passes it to the library as `recentWrites`.
+
 #### Backups
 
 Meta keeps no history of templates: once a template is updated, its old text is gone. With
@@ -673,7 +759,7 @@ waba deploy --from-dir backups/444444444444444_2026-11-20T18-26-04-123Z_before -
 - Media, authentication and carousel templates are saved, but cannot be restored (`skipped`).
 - `--backup` does nothing together with `--dry-run`; `--backup-after` needs `--backup`.
 - If the after-backup fails, the changes stay sent; the report shows a WARNING.
-- Restore points without a deployment: [`waba backup`](#backup) (sets named `…_manual`).
+- Manual backups without a deployment: [`waba backup`](#backup) (sets named `…_manual`).
 
 #### Confirmed preview
 
@@ -715,11 +801,11 @@ waba deploy --from qa --to prod --expect preview.json
 `--json` prints the full report as JSON (for scripts and CI). Each source and target has `stage`
 (text) and `stages` (list) — a WABA found in several stages lists all of them in `stages`.
 
-| Exit code | Meaning                                                                                                                                                   |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`       | Everything succeeded.                                                                                                                                     |
-| `1`       | Something failed: a Meta error, a blocked template, a CSV row error, or a target WABA that could not be reached (incl. its token variable not being set). |
-| `2`       | Wrong usage or configuration (unknown stage, missing option, invalid config, missing token for the source WABA, …).                                       |
+| Exit code | Meaning                                                                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`       | Everything succeeded.                                                                                                                                                                         |
+| `1`       | Something failed: a Meta error, a blocked template, a deferred template (hourly limit), a CSV row error, or a target WABA that could not be reached (incl. its token variable not being set). |
+| `2`       | Wrong usage or configuration (unknown stage, missing option, invalid config, missing token for the source WABA, …).                                                                           |
 
 When a command stops with an error, `--json` prints `{ "command", "ok": false, "error" }`, plus a
 stable `code` where one exists, so scripts need not match the text: `TOKEN_INVALID`,
@@ -730,12 +816,35 @@ stable `code` where one exists, so scripts need not match the text: `TOKEN_INVAL
 
 - Every WABA reviews its templates on its own: the same template can be approved in one WABA and
   rejected or re-categorized in another.
-- Meta limits how many templates can be created per WABA per hour, and how often approved
-  templates can be edited. Deploying only what changed keeps you well below these limits.
+- Meta limits how many templates can be created per WABA per hour (100), and how often approved
+  templates can be edited. `deploy` only sends what changed and stays below the hourly limits (see
+  [Hourly limits and batches](#hourly-limits-and-batches)).
 - A template that is still in review (`PENDING`) cannot be edited — Meta refuses it, so `waba`
   shows it as `blocked` without sending.
 - Meta adds sample templates to new WABAs (`hello_world`, `jaspers_market_*`) and never lets you edit
   or delete them. `waba` shows a change to them as `skipped` and keeps them with `--prune`.
+
+## Using it as a library
+
+The desktop app uses `waba-devtools` as a library (`import { deploy, … } from 'waba-devtools'`). Besides
+the commands, 0.2.0 adds:
+
+- `deploy({ …, limitPercent, recentWrites })` — `limitPercent` as `--limit-percent`; `recentWrites`
+  is the caller's own write log, `[{ wabaId, name, language, at, action? }]` (`action`: `'create'`,
+  the default, or `'update'`). Logged creates count when younger than an hour and not already
+  counted from Meta's list; a logged update keeps that template's recent `last_updated_time` from
+  counting. Each target in the report has
+  `budget: { limitPercent, limit, usedLastHour, left, countedAt, schedule }` (`countedAt`: the counted
+  writes, oldest first; `schedule`: `[{ at, count }]`), `usage: { callCount, totalCputime, totalTime,
+regainAccessMinutes }` when Meta sent the header, and `throttled: { retryAfter, error }` when writing
+  stopped. Deferred actions have `result: 'deferred'`, `deferredReason` (`budget` or `throttled`) and
+  `retryAfter`; sent ones have `at`.
+- `planBatches({ wanted, limit, countedAt, now })` → `[{ at, count }]` — the batch schedule.
+- `writesPerHour(limitPercent)`, `META_CREATES_PER_HOUR`, `DEFAULT_LIMIT_PERCENT`.
+- `templatesToCsv(templates)` → `{ csv, skipped: [{ name, language, reason }] }` — writes templates in
+  the [CSV columns](#csv-columns), so a sheet can be edited and imported again. Every row reads back as
+  the same template; what the columns cannot hold (media headers, carousels, authentication, other
+  button types, …) is listed in `skipped`.
 
 ## Not supported yet
 

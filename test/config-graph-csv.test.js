@@ -294,13 +294,13 @@ describe('CSV import', () => {
         it(`reports the sheet row number after empty rows and multi-line cells (${label})`, async () => {
             const file = run.add(`rows-${label}.csv`);
             const csv = [
-                'Template name,Category,Meta Template,Language',
+                'Template name,Category,Meta Template,Language,Examples',
                 'wa_multi,Utility,"Line 1',
-                'Line 2",en_US',
-                ',,,',
-                ',,,',
-                'wa_bad,Utility,Hi {{1}},fr',
-                'wa_bad2,Utility,Hi {{1}},it',
+                'Line 2",en_US,',
+                ',,,,',
+                ',,,,',
+                'wa_bad,Utility,Hi {{1}},fr,',
+                'wa_bad2,Utility,Hi {{1}},it,',
             ].join(newline);
             writeFileSync(file, `\u{FEFF}${csv}${newline}`);
             const { templates, errors } = await readCsvTemplates(file);
@@ -333,7 +333,7 @@ describe('CSV import', () => {
             row('no_lang', '', 'Hi'),
             row('vars', 'fr', 'Hi {{1}} {{2}}', 'only one'),
             row('ok', 'fr', 'Again'),
-            row('named', 'fr', 'Hi {{first_name}}', 'x'),
+            row('named', 'fr', 'Hi {{First_Name}}', 'x'),
             row('bad/name', 'fr', 'Hi'),
             row('gap', 'fr', 'Hi {{1}} {{2}} {{3}}', 'a||c|d'),
             { ...row('otp', 'fr', 'Code {{1}}', '123'), category: 'Authentication' },
@@ -343,11 +343,11 @@ describe('CSV import', () => {
             errors.map((error) => error.row),
             [3, 4, 5, 6, 7, 8, 9],
         );
-        assert.match(errors[5].message, /3 variable\(s\).*2 non-empty/);
+        assert.match(errors[5].message, /^Body examples: no example for \{\{2\}\} \(/);
         assert.match(errors[6].message, /authentication/);
-        assert.match(errors[1].message, /2 variable\(s\).*1 non-empty value/);
+        assert.match(errors[1].message, /^Body examples: no example for \{\{2\}\} \(/);
         assert.match(errors[2].message, /duplicate of row 2/);
-        assert.match(errors[3].message, /numbered variables/);
+        assert.match(errors[3].message, /all numbered like \{\{1\}\} or all named/);
     });
 
     it('fails when a required column is missing', () => {
@@ -356,6 +356,72 @@ describe('CSV import', () => {
                 templatesFromRows([{ 'template name': 'x', category: 'Utility', language: 'fr' }]),
             /"meta template"/,
         );
+    });
+
+    it('needs the example columns: Body examples always, the others with their column', () => {
+        const { examples, ...noExamples } = row('x', 'fr', 'Hi');
+        assert.throws(() => templatesFromRows([noExamples]), /"body examples" or "examples"/);
+        assert.throws(
+            () => templatesFromRows([{ ...row('x', 'fr', 'Hi'), header: '' }]),
+            /"header example"/,
+        );
+        assert.throws(
+            () => templatesFromRows([{ ...row('x', 'fr', 'Hi'), 'url button': '' }]),
+            /"url example"/,
+        );
+        assert.equal(examples, '');
+    });
+
+    it('warns about examples no variable uses, but keeps the row', () => {
+        const { templates, errors, warnings } = templatesFromRows([
+            {
+                ...row('extra', 'fr', 'Hi {{1}}', 'Jane|A-1|'),
+                header: 'Hello',
+                'header example': 'x',
+                // the first row's columns are the sheet's columns
+                'url button': '',
+                'url example': '',
+            },
+            { ...row('none', 'fr', 'Hi', 'Jane'), header: '', 'header example': 'x' },
+            {
+                ...row('url', 'fr', 'Hi', ''),
+                'url button': 'Open|https://ex.com',
+                'url example': 'a',
+            },
+        ]);
+        assert.deepEqual(errors, []);
+        assert.equal(templates.length, 3);
+        assert.deepEqual(
+            warnings.map((warning) => [warning.row, warning.message]),
+            [
+                [2, 'Header example: the header has no variable, the example is ignored'],
+                [2, "Body examples: 1 example(s) more than the text's 1 variable(s), ignored"],
+                [3, 'Header example: the row has no header, the example is ignored'],
+                [3, 'Body examples: the text has no variables, the example(s) are ignored'],
+                [4, 'URL example: the URL has no variable, the example is ignored'],
+            ],
+        );
+        assert.deepEqual(templates[0].components.at(-1).example, { body_text: [['Jane']] });
+    });
+
+    it('checks 5000 rows quickly and names each row with a missing example', () => {
+        const rows = Array.from({ length: 5000 }, (_, index) =>
+            row(
+                `t_${index}`,
+                'fr',
+                'Hi {{1}}, order {{2}}',
+                index % 1000 === 0 ? 'Jane' : 'Jane|A-1',
+            ),
+        );
+        const started = performance.now();
+        const { templates, errors } = templatesFromRows(rows);
+        assert.ok(performance.now() - started < 2000, 'well under two seconds');
+        assert.equal(templates.length, 4995);
+        assert.deepEqual(
+            errors.map((error) => error.row),
+            [2, 1002, 2002, 3002, 4002],
+        );
+        assert.match(errors[0].message, /no example for \{\{2\}\}/);
     });
 });
 
@@ -470,11 +536,11 @@ describe('CSV header, footer and buttons', () => {
             errors.map((error) => error.message),
             [
                 'Header: at most one variable, written {{1}}',
-                'Header has {{1}}: fill in the Header example column',
+                'Header example: no example for {{1}}',
                 'Footer: variables are not allowed',
                 'URL button: the URL must start with https:// or http://',
                 'URL button: only one variable, {{1}} at the very end of the URL',
-                'URL button has {{1}}: fill in the URL example column',
+                'URL example: no example for {{1}} of the URL button',
                 'Call button: phone number with country code, e.g. +15550100',
                 'Call button: write label|value, e.g. "Track|https://example.com/{{1}}"',
             ],
