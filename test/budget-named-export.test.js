@@ -500,6 +500,57 @@ describe('planBatches', () => {
         assert.throws(() => planBatches({ wanted: 1, limit: 0 }), UsageError);
         assert.throws(() => planBatches({ wanted: 1, limit: 80, now: 'x' }), UsageError);
     });
+
+    it('sends slots that free up less than a minute apart as one batch, never early', () => {
+        const now = Date.UTC(2026, 10, 27, 14, 5);
+        const iso = (ms) => new Date(now + ms).toISOString();
+        // five creates half an hour ago, sent one right after the other
+        const burst = [0, 20, 40, 60, 80].map((ms) => iso(ms - 30 * MINUTE));
+        assert.deepEqual(planBatches({ wanted: 121, limit: 80, countedAt: burst, now }), [
+            { at: iso(0), count: 75 },
+            { at: iso(30 * MINUTE + 80), count: 5 },
+            { at: iso(60 * MINUTE), count: 41 },
+        ]);
+        // no longer wait than the rest needs
+        assert.deepEqual(planBatches({ wanted: 77, limit: 80, countedAt: burst, now }), [
+            { at: iso(0), count: 75 },
+            { at: iso(30 * MINUTE + 20), count: 2 },
+        ]);
+        // a run just before: its slots and those of the first batch free up together
+        const recent = [-50_000, -40_000, -30_000, -20_000, -10_000].map((ms) => iso(ms));
+        assert.deepEqual(planBatches({ wanted: 121, limit: 80, countedAt: recent, now }), [
+            { at: iso(0), count: 75 },
+            { at: iso(60 * MINUTE), count: 46 },
+        ]);
+        // more counted than the limit allows: wait until a slot is really free
+        assert.deepEqual(planBatches({ wanted: 1, limit: 4, countedAt: burst, now }), [
+            { at: iso(30 * MINUTE + 20), count: 1 },
+        ]);
+    });
+
+    it('never plans more than the limit within any hour', () => {
+        const now = Date.UTC(2026, 10, 27, 14, 5);
+        const limit = 10;
+        const countedAt = [-55, -54.5, -54, -30, -29, -2, -1.5].map((m) => now + m * MINUTE);
+        const schedule = planBatches({ wanted: 35, limit, countedAt, now });
+        const writes = [
+            ...countedAt.map((at) => ({ at, count: 1 })),
+            ...schedule.map(({ at, count }) => ({ at: Date.parse(at), count })),
+        ];
+        assert.equal(
+            schedule.reduce((sum, { count }) => sum + count, 0),
+            35,
+        );
+        for (const { at: end } of writes) {
+            const inHour = writes
+                .filter(({ at }) => at > end - HOUR && at <= end)
+                .reduce((sum, { count }) => sum + count, 0);
+            assert.ok(
+                inHour <= limit,
+                `${inHour} in the hour up to ${new Date(end).toISOString()}`,
+            );
+        }
+    });
 });
 
 describe('X-Business-Use-Case-Usage', () => {

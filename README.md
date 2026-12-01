@@ -839,7 +839,8 @@ the commands, 0.2.0 adds:
 regainAccessMinutes }` when Meta sent the header, and `throttled: { retryAfter, error }` when writing
   stopped. Deferred actions have `result: 'deferred'`, `deferredReason` (`budget` or `throttled`) and
   `retryAfter`; sent ones have `at`.
-- `planBatches({ wanted, limit, countedAt, now })` → `[{ at, count }]` — the batch schedule.
+- `planBatches({ wanted, limit, countedAt, now })` → `[{ at, count }]` — the batch schedule. Slots
+  that free up less than a minute apart are one batch, sent when the last one it needs is free.
 - `writeBudget({ limit, live, recentWrites, now })` → `{ limit, usedLastHour, left, times }` — the
   creates of one WABA in the last hour, counted like `deploy` does, from its live templates (listed
   with `last_updated_time`) and the caller's write log. For a usage overview without deploying.

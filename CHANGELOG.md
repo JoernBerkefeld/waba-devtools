@@ -17,6 +17,7 @@
   - What does not fit is reported as `deferred` with the time it can be sent, plus the batch
     schedule (e.g. "3 batches: 80 now, 80 at 15:05, 40 at 16:05") and when to run the same
     command again. `--dry-run` shows the same. Exit code 1 while anything is deferred.
+    Slots that free up less than a minute apart are one batch.
   - `--wait` keeps running and sends each batch when its time comes.
   - Library: `recentWrites` (the caller's own write log), per target `budget`, `usage` and
     `throttled` in the report, `planBatches()`, `writeBudget()`, `writesPerHour()`,
