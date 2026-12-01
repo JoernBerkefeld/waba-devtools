@@ -840,6 +840,9 @@ regainAccessMinutes }` when Meta sent the header, and `throttled: { retryAfter, 
   stopped. Deferred actions have `result: 'deferred'`, `deferredReason` (`budget` or `throttled`) and
   `retryAfter`; sent ones have `at`.
 - `planBatches({ wanted, limit, countedAt, now })` → `[{ at, count }]` — the batch schedule.
+- `writeBudget({ limit, live, recentWrites, now })` → `{ limit, usedLastHour, left, times }` — the
+  creates of one WABA in the last hour, counted like `deploy` does, from its live templates (listed
+  with `last_updated_time`) and the caller's write log. For a usage overview without deploying.
 - `writesPerHour(limitPercent)`, `META_CREATES_PER_HOUR`, `DEFAULT_LIMIT_PERCENT`.
 - `templatesToCsv(templates)` → `{ csv, skipped: [{ name, language, reason }] }` — writes templates in
   the [CSV columns](#csv-columns), so a sheet can be edited and imported again. Every row reads back as

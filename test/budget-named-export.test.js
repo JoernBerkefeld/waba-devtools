@@ -4,6 +4,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { main } from '../lib/cli.js';
 import { parseTime, writeBudget } from '../lib/budget.js';
+import * as library from '../lib/index.js';
 import { readCsvTemplates, templatesFromRows } from '../lib/csv.js';
 import { parseUsage, TEMPLATE_FIELDS } from '../lib/graph.js';
 import {
@@ -123,6 +124,10 @@ describe('hourly write budget', () => {
             { usedLastHour: budget.usedLastHour, left: budget.left },
             { usedLastHour: 2, left: 3 },
         );
+    });
+
+    it('is exported for callers that count without deploying (usage overview)', () => {
+        assert.equal(library.writeBudget, writeBudget);
     });
 
     it('does not count a recent server change the caller logged as an update', () => {

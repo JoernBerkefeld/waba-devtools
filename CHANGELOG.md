@@ -19,8 +19,8 @@
     command again. `--dry-run` shows the same. Exit code 1 while anything is deferred.
   - `--wait` keeps running and sends each batch when its time comes.
   - Library: `recentWrites` (the caller's own write log), per target `budget`, `usage` and
-    `throttled` in the report, `planBatches()`, `writesPerHour()`, `META_CREATES_PER_HOUR`,
-    `DEFAULT_LIMIT_PERCENT`.
+    `throttled` in the report, `planBatches()`, `writeBudget()`, `writesPerHour()`,
+    `META_CREATES_PER_HOUR`, `DEFAULT_LIMIT_PERCENT`.
 - CSV import (`import --csv`, `deploy --csv`) reads named variables such as `{{first_name}}`, with
   examples written as `first_name=Jane|order_id=A-1234`.
 - CSV examples are checked per row before anything is sent: one error per row names every variable
